@@ -7,13 +7,13 @@ Skips automatically for: read-only requests, single-line fixes, conceptual quest
 
 ## What it does
 
-1. **Context scan** — reads only what's needed to ask non-obvious questions
-2. **Impact analysis** — queries the dependency graph to find which files and flows will be affected (requires code-review-graph MCP, optional)
-3. **Discovery interview** — asks 3–4 targeted questions per batch until the spec is unambiguous
-4. **Decomposition** — breaks the task into small agents (2–5 files each), resolves file conflicts, assigns parallel vs. sequential order
+0. **Context budget** — the orchestrator never reads source files, always sets `model` explicitly on agents, and accepts only a three-line summary back from each one
+1. **Context scan** — one compact `codegraph_context` call, or nothing if the conversation is already clear
+2. **Impact analysis** — `codegraph_impact` for blast radius (max 3 codegraph calls across steps 1–2; falls back to Grep/Glob if `.codegraph/` is missing)
+3. **Discovery interview** — asks 3–4 targeted questions per batch, two batches max, until the spec is unambiguous
+4. **Decomposition** — breaks the task into small agents (2–5 files each), max 6 per wave and 12 per task, resolves file conflicts, assigns parallel vs. sequential order
 5. **Safety checkpoint** — saves git hash, runs `tsc --noEmit` before any agent touches code
 6. **Wave execution** — launches parallel agents simultaneously, checks TypeScript after each wave, passes structured summaries between waves
-7. **Graph rebuild** — incremental update of the dependency graph after all changes (if MCP available)
 
 ## Install
 
@@ -23,18 +23,24 @@ cd task-discovery
 ./install.sh
 ```
 
-The script:
-- copies `SKILL.md` to `~/.claude/skills/task-discovery/`
-- installs `code-review-graph` MCP into `~/.local/venvs/crg/` (Python 3.10+ required)
-- wires the MCP into `~/.claude/settings.json` (global) or your project's `.mcp.json`
+The script copies `SKILL.md` and `README.md` into `~/.claude/skills/task-discovery/`. Nothing else —
+no MCP servers are installed or registered for you.
 
 ### Requirements
 
 - [Claude Code](https://claude.ai/code) CLI
-- Python 3.10+ (for code-review-graph MCP)
-- `jq` — only needed for global MCP registration (`brew install jq`)
+- `codegraph` MCP (optional) — impact analysis degrades to Grep/Glob without it
 
-The skill works without the MCP — impact analysis steps are skipped gracefully.
+## Changelog
+
+**v1.1** — impact analysis moved from the `code-review-graph` MCP to `codegraph`. The old server
+had to be installed and wired up by the installer, and when it wasn't, every call failed silently
+and the post-wave graph rebuild burned two doomed agents per session. That rebuild step is gone —
+codegraph's file watcher reindexes on its own. Also added: the Rule 0 context budget, hard agent
+count ceilings (6 per wave, 12 per task), a two-batch cap on the interview, and English agent
+summary labels (`DONE / CHANGED / PASS FORWARD`) in place of the Russian ones.
+
+**v1.0** — initial release.
 
 ## Usage
 
@@ -52,7 +58,9 @@ The skill asks questions in your language. It never uses file names, function na
 
 ## Agent output format
 
-Internal agent summaries use Russian labels (`ГОТОВО / ИЗМЕНЕНО / ПЕРЕДАТЬ ДАЛЬШЕ`). This is a known limitation for non-Russian setups — an i18n pass is planned.
+Each agent's entire response is three lines — `DONE / CHANGED / PASS FORWARD` — and nothing else.
+This is strict on purpose: verbose agent replies land in the orchestrator's context and are the
+main way this skill runs out of room mid-task.
 
 ## License
 
